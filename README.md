@@ -90,6 +90,8 @@ the candidates are a `hardware.toml` beside `car.toml` with a schema in
 | `pure_pursuit` | control | yes, `nodes/control` |
 | `urban-concept` | teleop, imu-gps, gamepad | yes, `nodes/teleop` (`auto/teleop`), `nodes/imu-gps` (`auto/imu-gps-node`), and `nodes/gamepad` (`auto/gamepad`) on `erica/merceves` |
 
+Steering is limited to 11 degrees. Teleop closes the loop on the Pico's encoder angle, and pure pursuit and gamepad publish that angle in radians.
+
 Logging has no repository yet. When it lands, add it to `gitman.yml` following
 the pattern below.
 

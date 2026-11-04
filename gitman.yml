@@ -198,7 +198,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/pure_pursuit
     name: pure_pursuit
-    rev: e989611f443f281b53b2fc8fe6e57e800f6d2866
+    rev: 750db0f547c8df05a9860750b2dc4e58c23a35d4
     type: git
     params:
     sparse_paths:
@@ -226,7 +226,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/urban-concept
     name: urban-concept
-    rev: 22848330f49d67afa9f2f141f4eee4734838d319
+    rev: f13e51396cefd61856f79f80d5bbb514997a4cd7
     type: git
     params:
     sparse_paths:
