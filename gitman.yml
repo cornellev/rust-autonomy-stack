@@ -199,7 +199,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/costmap-planner-rust
     name: costmap-planner-rust
-    rev: 3947656764a915430774c16c82b71a8227e9b65e
+    rev: 21daf3df6ca73ca8fc6a348d1fb1707d7767e0f8
     type: git
     params:
     sparse_paths:
