@@ -71,25 +71,25 @@ it, or it carries secrets -- add a gitman source with
 `links: - target: cars/<name>` and nothing else changes; there is a commented
 stanza in `gitman.yml` showing exactly that.
 
-Open question: per-car *hardware* constants -- wheelbase, track, wheel radius,
-sensor extrinsics, CAN IDs -- are not deployment truth and are deliberately
-absent from `car.toml`. They are needed by estimation, control and perception
-alike, so they want one home rather than three copies. Nothing owns them yet;
-the candidates are a `hardware.toml` beside `car.toml` with a schema in
-`cev-config`, or a repository of their own pulled in by gitman.
+Vehicle geometry lives in `cars/<car>/hardware.toml` (wheelbase, wheel radius,
+steering limit, footprint, lidar mount). `cev-config` loads it. Nodes fall back
+to their own constants when the file is absent, which is how a crate still
+builds on its own. `cev launch` sets `CEV_CAR_DIR` to the car directory.
 
 ## What gitman pulls
 
 | source | role | linked into `nodes/`? |
 | --- | --- | --- |
+| `cev-interfaces` | protobuf messages | yes, `nodes/cev-interfaces` (`gen/rust`) |
 | `rust-inekf` | state estimation | yes, `nodes/estimation` |
-| `holdover-ekf` | temporary EKF | yes, `nodes/holdover-ekf` |
-| `virtual-rgbd-sensor` | perception | yes, `nodes/perception` |
-| `rust-autonomy-sensors` | ZED reader | yes, `nodes/zed-reader` (`crates/zed-reader`) |
+| `holdover-ekf` | temporary EKF | yes, `nodes/holdover-ekf`; `enabled = false` while dead reckoning owns the pose |
+| `virtual-rgbd-sensor` | perception | yes, `nodes/perception`; cars run `zenoh_protobuf` |
+| `rust-autonomy-sensors` | ZED reader | yes, `nodes/zed-reader` (`crates/zed-reader`); `enabled = false` until the SDK is installed |
 | `rust-laneseg` | lane detection (CLRNet on the ZED image) | yes, `nodes/lane-seg` (package `clrnet-lane`); `enabled = false` on every car until the car has its GPU runtime and model, see that repo's README |
 | `costmap-planner-rust` | planning | yes, `nodes/planning` (`costmap_planner_rs` on `zenoh-impl`) |
+| `SSTPlannerRust` | SST planner | yes, `nodes/sst-planner`; `enabled = false` so it does not publish the same path as `a_star` |
 | `pure_pursuit` | control | yes, `nodes/control` |
-| `urban-concept` | teleop, imu-gps, gamepad | yes, `nodes/teleop` (`auto/teleop`), `nodes/imu-gps` (`auto/imu-gps-node`), and `nodes/gamepad` (`auto/gamepad`) on `erica/merceves` |
+| `car` (gitman name `urban-concept`) | teleop, imu-gps, gamepad, dead reckoning | yes, `nodes/teleop`, `nodes/imu-gps`, `nodes/gamepad`, and `nodes/deadreckoning` (`auto/dead-reckoning`) on `erica/merceves`. The GitHub repo moved to `cornellev/car`; the clone directory stays `repos/urban-concept` |
 
 Steering is limited to 11 degrees. Teleop closes the loop on the Pico's encoder angle, and pure pursuit and gamepad publish that angle in radians.
 

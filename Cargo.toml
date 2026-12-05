@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "nodes/*"]
-exclude = ["repos", "nodes/deadreckoning"]
+exclude = ["repos"]
 
 [workspace.package]
 edition = "2024"
@@ -20,4 +20,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
 ctrlc = { version = "3", features = ["termination"] }
 ratatui = "0.29"
+prost = "0.14"
 cev-config = { path = "crates/cev-config" }
+cev-interfaces = { path = "nodes/cev-interfaces" }

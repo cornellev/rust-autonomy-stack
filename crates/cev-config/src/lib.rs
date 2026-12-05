@@ -2,8 +2,8 @@
 //!
 //! One `cars/<name>/car.toml` describes a single vehicle: which nodes it runs,
 //! how they are launched, and where the binaries go when deployed. The manifest
-//! is *deployment* truth only: vehicle geometry, CAN IDs and sensor extrinsics
-//! are hardware truth and have no home in this schema yet.
+//! is *deployment* truth only. Vehicle geometry lives in `hardware.toml`
+//! beside it and is read by the nodes that need it.
 //!
 //! A node package may also ship `profiles.toml` beside its `Cargo.toml`. A car
 //! names one of those profiles; the file holds the argv.
@@ -124,6 +124,90 @@ fn default_install_dir() -> String {
 }
 
 const PROFILES_FILE: &str = "profiles.toml";
+const HARDWARE_FILE: &str = "hardware.toml";
+
+/// Vehicle geometry shared by estimation, planning, and control.
+///
+/// One file beside `car.toml`. Nodes fall back to their own constants when it
+/// is absent, which is how a node crate still builds on its own.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hardware {
+    pub wheelbase_m: f64,
+    pub wheel_radius_m: f64,
+    pub max_steering_deg: f64,
+    pub footprint_radius_m: f64,
+    #[serde(default)]
+    pub lidar: LidarMount,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LidarMount {
+    pub x_m: f64,
+    pub y_m: f64,
+    pub z_m: f64,
+    pub roll_deg: f64,
+    pub pitch_deg: f64,
+    pub yaw_deg: f64,
+}
+
+impl Default for LidarMount {
+    fn default() -> Self {
+        Self {
+            x_m: 0.0,
+            y_m: 0.0,
+            z_m: 0.0,
+            roll_deg: 0.0,
+            pitch_deg: 0.0,
+            yaw_deg: 0.0,
+        }
+    }
+}
+
+impl Hardware {
+    pub fn max_steering_rad(&self) -> f64 {
+        self.max_steering_deg.to_radians()
+    }
+
+    /// `Some` when `<dir>/hardware.toml` exists. Missing file is not an error.
+    pub fn load(dir: &Path) -> Result<Option<Self>, ConfigError> {
+        let path = dir.join(HARDWARE_FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(ConfigError::Io { path, source }),
+        };
+        let hardware: Self = toml::from_str(&text).map_err(|source| ConfigError::Parse {
+            path: path.clone(),
+            source,
+        })?;
+        if ![
+            hardware.wheelbase_m,
+            hardware.wheel_radius_m,
+            hardware.max_steering_deg,
+            hardware.footprint_radius_m,
+            hardware.lidar.x_m,
+            hardware.lidar.y_m,
+            hardware.lidar.z_m,
+        ]
+        .iter()
+        .all(|value| value.is_finite())
+        {
+            return Err(ConfigError::Invalid {
+                path,
+                message: "hardware.toml has a non-finite length or angle".to_string(),
+            });
+        }
+        Ok(Some(hardware))
+    }
+
+    /// The car directory `cev launch` put in `CEV_CAR_DIR`, when the file is there.
+    pub fn from_env() -> Option<Self> {
+        let dir = std::env::var_os("CEV_CAR_DIR")?;
+        Self::load(Path::new(&dir)).ok().flatten()
+    }
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -320,6 +404,25 @@ impl Car {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hardware_file_is_optional_and_parsed() {
+        let dir = std::env::temp_dir().join(format!("cev-hw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(Hardware::load(&dir).unwrap().is_none());
+        std::fs::write(
+            dir.join("hardware.toml"),
+            "wheelbase_m = 0.66\nwheel_radius_m = 0.13\nmax_steering_deg = 11.0\nfootprint_radius_m = 0.45\n\n[lidar]\nx_m = 0.5\nz_m = 0.9\n",
+        )
+        .unwrap();
+        let hw = Hardware::load(&dir).unwrap().unwrap();
+        assert_eq!(hw.wheelbase_m, 0.66);
+        assert_eq!(hw.lidar.x_m, 0.5);
+        assert_eq!(hw.lidar.y_m, 0.0);
+        assert!((hw.max_steering_rad() - 11.0_f64.to_radians()).abs() < 1e-12);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn dry_run_profile_args() {

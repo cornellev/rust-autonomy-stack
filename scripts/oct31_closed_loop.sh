@@ -3,6 +3,10 @@
 # The orchestrator, the sim dev server, and the oct-31-testing page must already be up.
 # Start the episode in the browser once the stack is running.
 #
+# The stack now speaks protobuf (Pose2Stamped, OccupancyGrid, WheelSpeed,
+# SteeringAngle, Goal). This script still starts client/oct31_zenoh_bridge.py.
+# That bridge lives outside this repo and still speaks JSON until it is updated.
+#
 # Pass: global grid about 1 Hz and lined up with the map, A* trajectories,
 # stop within 1 m of the goal 10 m ahead, estimate close to cev/sim/truth/pose.
 # If the Zenoh peers never meet, start zenohd on this machine and rerun.

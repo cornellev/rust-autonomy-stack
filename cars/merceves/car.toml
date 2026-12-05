@@ -1,10 +1,9 @@
 # MerCEVes -- medium-size autonomous testbed.
 #
 # This file is deployment truth: which nodes run, how they start, where they go.
-# Vehicle geometry, CAN IDs and sensor extrinsics are hardware truth; they have
-# no home yet (see README) and are deliberately not duplicated here. Files next
-# to this one are rsynced to <install_dir>/config on the car, and every node is
-# started with CEV_CAR_DIR pointing at that directory.
+# Vehicle geometry is hardware.toml beside this file. Files next to this one are
+# rsynced to <install_dir>/config on the car, and every node is started with
+# CEV_CAR_DIR pointing at that directory.
 
 name = "merceves"
 description = "MerCEVes autonomous testbed (Jetson)"
@@ -30,7 +29,7 @@ enabled = false
 [[nodes]]
 name = "perception"
 package = "virtual-rgbd-sensor"
-bin = "zenoh_wrapper"
+bin = "zenoh_protobuf"
 
 [[nodes]]
 name = "planning"
@@ -54,7 +53,7 @@ name = "imu-gps"
 package = "imu-gps-node"
 enabled = false
 
-# Local-only crate at nodes/deadreckoning. Skipped when that directory is absent.
+# Bicycle-model odometry from the car repo. Skipped when that directory is absent.
 [[nodes]]
 name = "deadreckoning"
 package = "cev_odometry"
@@ -71,3 +70,22 @@ enabled = false
 [nodes.env]
 ORT_DYLIB_PATH = "/opt/cev/ort-runtime/onnxruntime/capi/libonnxruntime.so.1.24.0"
 LD_LIBRARY_PATH = "/opt/cev/ort-runtime/onnxruntime/capi:/opt/cev/ort-runtime/tensorrt_libs:/opt/cev/ort-runtime/nvidia/cu13/lib:/opt/cev/ort-runtime/nvidia/cudnn/lib"
+
+# ZED frames for lane-seg. Off until the SDK is on the car. Launch stops every node when one exits.
+[[nodes]]
+name = "zed-reader"
+package = "zed-reader"
+enabled = false
+
+# Temporary EKF. Off while deadreckoning owns cev/localization/pose.
+[[nodes]]
+name = "holdover-ekf"
+package = "holdover-ekf"
+enabled = false
+
+# SST planner. Off while a_star publishes cev/planning/local_path. Do not enable both.
+[[nodes]]
+name = "sst-planner"
+package = "sst_planner"
+bin = "sst_node"
+enabled = false

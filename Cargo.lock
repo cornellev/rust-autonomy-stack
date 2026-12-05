@@ -1828,6 +1828,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cev-interfaces"
+version = "0.1.0"
+dependencies = [
+ "prost",
+]
+
+[[package]]
+name = "cev_odometry"
+version = "0.1.0"
+dependencies = [
+ "cev-config",
+ "cev-interfaces",
+ "prost",
+ "tokio",
+ "zenoh",
+]
+
+[[package]]
 name = "cexpr"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1970,9 +1988,11 @@ name = "clrnet-lane"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cev-interfaces",
  "ctrlc",
  "image",
  "ort",
+ "prost",
  "serde",
  "toml",
  "tracing",
@@ -2216,8 +2236,10 @@ dependencies = [
 name = "costmap_planner_rs"
 version = "0.1.0"
 dependencies = [
+ "cev-config",
+ "cev-interfaces",
+ "prost",
  "serde",
- "serde_json",
  "tokio",
  "zenoh",
 ]
@@ -3102,9 +3124,10 @@ dependencies = [
 name = "gamepad"
 version = "0.1.0"
 dependencies = [
+ "cev-config",
+ "cev-interfaces",
  "gilrs",
- "serde",
- "serde_json",
+ "prost",
  "tokio",
  "zenoh",
 ]
@@ -3554,13 +3577,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "approx",
+ "cev-interfaces",
  "map_3d",
  "nalgebra",
  "proptest",
- "rand 0.10.2",
+ "prost",
+ "rand 0.10.4",
  "rand_distr 0.6.0",
  "serde",
- "serde_json",
  "statrs",
  "tracing",
  "tracing-subscriber",
@@ -3773,10 +3797,11 @@ name = "imu-gps-node"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cev-interfaces",
  "embedded-hal",
  "linux-embedded-hal",
+ "prost",
  "serde",
- "serde_json",
  "tokio",
  "zenoh",
 ]
@@ -5734,7 +5759,7 @@ dependencies = [
  "chacha20",
  "core_detect",
  "num-traits",
- "rand 0.10.2",
+ "rand 0.10.4",
  "rand_xorshift",
  "regex-syntax",
  "rusty-fork",
@@ -5743,11 +5768,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "prost"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
+dependencies = [
+ "bytes",
+ "prost-derive",
+]
+
+[[package]]
+name = "prost-derive"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
+dependencies = [
+ "anyhow",
+ "itertools 0.14.0",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "pure_pursuit"
 version = "0.1.0"
 dependencies = [
+ "cev-config",
+ "cev-interfaces",
+ "prost",
  "serde",
- "serde_json",
  "tokio",
  "zenoh",
 ]
@@ -5794,7 +5844,7 @@ dependencies = [
  "fastbloom",
  "getrandom 0.4.3",
  "lru-slab",
- "rand 0.10.2",
+ "rand 0.10.4",
  "rand_pcg",
  "ring",
  "rustc-hash 2.1.3",
@@ -5862,9 +5912,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.2"
+version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7f5fa3a058cd35567ef9bfa5e75732bee0f9e4c55fa90477bef2dfcdbc4be80"
+checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
  "chacha20",
  "getrandom 0.4.3",
@@ -5913,7 +5963,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d431c2703ccf129de4d45253c03f49ebb22b97d6ad79ee3ecfc7e3f4862c1d8"
 dependencies = [
  "num-traits",
- "rand 0.10.2",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -6944,6 +6994,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sst_planner"
+version = "0.1.0"
+dependencies = [
+ "cev-config",
+ "cev-interfaces",
+ "prost",
+ "rand 0.10.4",
+ "rand_distr 0.6.0",
+ "tokio",
+ "zenoh",
+]
+
+[[package]]
 name = "stabby"
 version = "72.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7185,9 +7248,10 @@ checksum = "a3ae828aa394de34c7de08f522d1b86bd1c182c668d27da69caadda00590f26d"
 name = "teleop"
 version = "0.1.0"
 dependencies = [
+ "cev-config",
+ "cev-interfaces",
  "cobs",
- "serde",
- "serde_json",
+ "prost",
  "serialport",
  "tokio",
  "zenoh",
@@ -7952,9 +8016,11 @@ dependencies = [
  "anyhow",
  "bevy",
  "bevy_points",
+ "cev-interfaces",
  "image",
  "nalgebra",
  "pcap-file",
+ "prost",
  "serde",
  "serde_json",
  "zenoh",

@@ -22,6 +22,20 @@
 location: repos
 
 sources:
+  - repo: https://github.com/cornellev/cev-interfaces
+    name: cev-interfaces
+    rev: main
+    type: git
+    params:
+    sparse_paths:
+      -
+    links:
+      - source: gen/rust
+        target: nodes/cev-interfaces
+    scripts:
+      -
+    patches:
+      -
   # -- state estimation -----------------------------------------------------
   - repo: https://github.com/cornellev/rust-inekf
     name: rust-inekf
@@ -107,6 +121,20 @@ sources:
       -
     patches:
       -
+  - repo: https://github.com/cornellev/SSTPlannerRust
+    name: SSTPlannerRust
+    rev: main
+    type: git
+    params:
+    sparse_paths:
+      -
+    links:
+      - source: ''
+        target: nodes/sst-planner
+    scripts:
+      -
+    patches:
+      -
   - repo: https://github.com/cornellev/pure_pursuit
     name: pure_pursuit
     rev: master
@@ -121,7 +149,7 @@ sources:
       -
     patches:
       -
-  - repo: https://github.com/cornellev/urban-concept
+  - repo: https://github.com/cornellev/car.git
     name: urban-concept
     rev: erica/merceves
     type: git
@@ -130,6 +158,7 @@ sources:
       - auto/teleop
       - auto/imu-gps-node
       - auto/gamepad
+      - auto/dead-reckoning
     links:
       - source: auto/teleop
         target: nodes/teleop
@@ -137,6 +166,8 @@ sources:
         target: nodes/imu-gps
       - source: auto/gamepad
         target: nodes/gamepad
+      - source: auto/dead-reckoning
+        target: nodes/deadreckoning
     scripts:
       -
     patches:
@@ -145,16 +176,32 @@ groups:
   # `uvx gitman install cargo` pulls only what the workspace build needs.
   - name: cargo
     members:
+      - cev-interfaces
       - rust-inekf
       - holdover-ekf
       - rust-autonomy-sensors
       - rust-laneseg
       - virtual-rgbd-sensor
       - costmap-planner-rust
+      - SSTPlannerRust
       - pure_pursuit
       - urban-concept
 default_group: ''
 sources_locked:
+  - repo: https://github.com/cornellev/cev-interfaces
+    name: cev-interfaces
+    rev: c35042c6c6a84343b33b5764c0723dee083ea975
+    type: git
+    params:
+    sparse_paths:
+      -
+    links:
+      - source: gen/rust
+        target: nodes/cev-interfaces
+    scripts:
+      -
+    patches:
+      -
   - repo: https://github.com/cornellev/rust-inekf
     name: rust-inekf
     rev: 59324080af72603860335bea29da147cd9fa92cf
@@ -171,7 +218,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/virtual-rgbd-sensor
     name: virtual-rgbd-sensor
-    rev: ad8a3da66c88e4c819321083733f31d443ae21d6
+    rev: 697c6670d9365f39fcf38cfcd524e12cd174ccc9
     type: git
     params:
     sparse_paths:
@@ -199,7 +246,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/costmap-planner-rust
     name: costmap-planner-rust
-    rev: 21daf3df6ca73ca8fc6a348d1fb1707d7767e0f8
+    rev: ec8bb6e03ad99c6a1199703a640417008cb8c5a7
     type: git
     params:
     sparse_paths:
@@ -211,9 +258,23 @@ sources_locked:
       -
     patches:
       -
+  - repo: https://github.com/cornellev/SSTPlannerRust
+    name: SSTPlannerRust
+    rev: 73c6d515bf7ff142f5ec1bfb5fb25585c422db84
+    type: git
+    params:
+    sparse_paths:
+      -
+    links:
+      - source: ''
+        target: nodes/sst-planner
+    scripts:
+      -
+    patches:
+      -
   - repo: https://github.com/cornellev/pure_pursuit
     name: pure_pursuit
-    rev: 750db0f547c8df05a9860750b2dc4e58c23a35d4
+    rev: e64ec3b341ad6cbf93beb2994f8f087ab8f8831d
     type: git
     params:
     sparse_paths:
@@ -227,7 +288,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/holdover-ekf
     name: holdover-ekf
-    rev: 21ff4270ab281a70bd339c6eee7a323fe30565c7
+    rev: c8ceec66bb15f4750656eea0ac56321aa20c3997
     type: git
     params:
     sparse_paths:
@@ -239,15 +300,16 @@ sources_locked:
       -
     patches:
       -
-  - repo: https://github.com/cornellev/urban-concept
+  - repo: https://github.com/cornellev/car.git
     name: urban-concept
-    rev: f13e51396cefd61856f79f80d5bbb514997a4cd7
+    rev: dbc348a4bb42f91ee3fb1dc8feb53531f4f43fb4
     type: git
     params:
     sparse_paths:
       - auto/teleop
       - auto/imu-gps-node
       - auto/gamepad
+      - auto/dead-reckoning
     links:
       - source: auto/teleop
         target: nodes/teleop
@@ -255,13 +317,15 @@ sources_locked:
         target: nodes/imu-gps
       - source: auto/gamepad
         target: nodes/gamepad
+      - source: auto/dead-reckoning
+        target: nodes/deadreckoning
     scripts:
       -
     patches:
       -
   - repo: https://github.com/cornellev/rust-laneseg
     name: rust-laneseg
-    rev: 65de3653b910e02b2b0e7ff025a567119ea49439
+    rev: c81459c433b1d54fb9833ac85324f54265daac93
     type: git
     params:
     sparse_paths:

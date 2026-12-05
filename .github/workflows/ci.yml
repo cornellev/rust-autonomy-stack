@@ -1,0 +1,23 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v5
+      - name: install pinned nodes
+        run: uvx gitman install
+      - name: test the glue
+        run: cargo test -p cev-cli -p cev-config
+      - name: check car manifests
+        run: cargo run -p cev-cli -- check
+      # imu-gps needs linux-embedded-hal. zed-reader needs the ZED SDK.
+      # clrnet-lane's default features need TensorRT.
+      - name: check the nodes that build on a stock runner
+        run: cargo check --workspace --exclude imu-gps-node --exclude zed-reader --exclude clrnet-lane

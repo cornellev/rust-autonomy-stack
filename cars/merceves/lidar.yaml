@@ -71,3 +71,14 @@ costmap: # nav2 costmap.yaml names, see src/rslidar/node/costmap_2d.rs
   clearing_az_res_deg: 0.4         #  must be >= lidar horizontal resolution
   inflation_radius: 0.55
   cost_scaling_factor: 10.0
+
+# pose_world already includes the lidar mount, so this node must not apply it again.
+# The numbers stay here for a switch to cev/localization/pose.
+pose:
+  pose_key: cev/sensors/pose_world
+  lidar_x: 0.5461
+  lidar_y: 0.0
+  lidar_z: 0.9652
+  lidar_roll_deg: 0.0
+  lidar_pitch_deg: 3.0
+  lidar_yaw_deg: 0.0

@@ -11,7 +11,7 @@ RUST_LOG = "debug"
 [[nodes]]
 name = "perception"
 package = "virtual-rgbd-sensor"
-bin = "zenoh_wrapper"
+bin = "zenoh_protobuf"
 
 [[nodes]]
 name = "planning"
@@ -28,7 +28,7 @@ name = "teleop"
 package = "teleop"
 profile = "dry-run"
 
-# Local-only crate at nodes/deadreckoning. Skipped when that directory is absent.
+# Bicycle-model odometry from the car repo. Skipped when that directory is absent.
 [[nodes]]
 name = "deadreckoning"
 package = "cev_odometry"
@@ -39,4 +39,23 @@ optional = true
 [[nodes]]
 name = "lane-seg"
 package = "clrnet-lane"
+enabled = false
+
+# ZED frames for lane-seg. Off on the desktop; the SDK is not here.
+[[nodes]]
+name = "zed-reader"
+package = "zed-reader"
+enabled = false
+
+# Temporary EKF. Off while deadreckoning owns cev/localization/pose.
+[[nodes]]
+name = "holdover-ekf"
+package = "holdover-ekf"
+enabled = false
+
+# SST planner. Off while a_star publishes cev/planning/local_path. Do not enable both.
+[[nodes]]
+name = "sst-planner"
+package = "sst_planner"
+bin = "sst_node"
 enabled = false

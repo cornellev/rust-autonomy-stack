@@ -1,0 +1,10 @@
+wheelbase_m = 0.6604
+wheel_radius_m = 0.130091
+max_steering_deg = 11.0
+footprint_radius_m = 0.45
+
+# The desktop sim's lidar origin is the pose frame, so the mount stays zero.
+[lidar]
+x_m = 0.0
+y_m = 0.0
+z_m = 0.0

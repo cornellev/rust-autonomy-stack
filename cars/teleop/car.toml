@@ -1,6 +1,6 @@
 # Gamepad drive on MerCEVes. Same machine as cars/merceves/car.toml.
-# Perception, planning, and control stay off: control publishes the same
-# command key in different units.
+# Perception, planning, and control stay off. Control publishes the same
+# command key, and both would drive the Pico.
 
 name = "teleop"
 description = "Gamepad drive on MerCEVes (Jetson)"
@@ -32,7 +32,7 @@ package = "teleop"
 name = "imu-gps"
 package = "imu-gps-node"
 
-# Local-only crate at nodes/deadreckoning. Skipped when that directory is absent.
+# Bicycle-model odometry from the car repo. Skipped when that directory is absent.
 [[nodes]]
 name = "deadreckoning"
 package = "cev_odometry"
