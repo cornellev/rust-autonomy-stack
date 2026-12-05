@@ -5,9 +5,12 @@
 //! it reads a car manifest and either runs the stack here, ships it, or starts
 //! the copy already on the car.
 
+mod console;
 mod deploy;
 mod group;
 mod launch;
+mod logs;
+mod status;
 mod ui;
 
 use std::process::ExitCode;

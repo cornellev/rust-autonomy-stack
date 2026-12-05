@@ -1,8 +1,9 @@
 //! Launching a car's nodes on this machine, and the script that does it on the car.
 
 use std::collections::BTreeMap;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -10,9 +11,23 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use cev_config::{Car, Node};
 
+use crate::console::{Action, Console};
+use crate::logs::LogHub;
+use crate::status::{self, NodeState};
+
 /// How long nodes get to shut down cleanly after Ctrl-C before we kill them.
 const GRACE: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
+const SAMPLE: Duration = Duration::from_secs(1);
+
+struct RunningNode {
+    name: String,
+    child: Child,
+    state: NodeState,
+    pid: u32,
+    cpu: Option<f64>,
+    rss_kb: Option<u64>,
+}
 
 pub fn launch(root: &Path, car: &Car, build: bool) -> Result<()> {
     let workspace = crate::group::packages(root)?;
@@ -31,45 +46,186 @@ pub fn launch(root: &Path, car: &Car, build: bool) -> Result<()> {
         build_car(root, &nodes, &workspace, None, false)?;
     }
 
-    let mut running: Vec<(String, Child)> = Vec::new();
+    let tty = std::io::stdout().is_terminal();
+    let names: Vec<String> = nodes.iter().map(|node| node.name.clone()).collect();
+    let hub = Arc::new(LogHub::new(&names));
+    hub.retain_pending(!tty);
+
+    let mut running: Vec<RunningNode> = Vec::new();
     for (node, args) in nodes.iter().zip(&planned) {
-        let mut command = node_command(root, car, node, args)?;
+        let mut command = match node_command(root, car, node, args) {
+            Ok(command) => command,
+            Err(err) => {
+                let _ = shutdown_nodes(&mut running, true);
+                return Err(err);
+            }
+        };
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        if tty {
+            // The console owns the keyboard. A node that inherited stdin would
+            // race the raw-mode reader for keystrokes.
+            command.stdin(Stdio::null());
+        }
         println!("[cev] start {}: {}", node.name, render(&command));
-        let child = command
-            .spawn()
-            .with_context(|| format!("spawning node `{}`", node.name))?;
-        running.push((node.name.clone(), child));
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(err) => {
+                let _ = shutdown_nodes(&mut running, true);
+                return Err(err).with_context(|| format!("spawning node `{}`", node.name));
+            }
+        };
+        let pid = child.id();
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        running.push(RunningNode {
+            name: node.name.clone(),
+            child,
+            state: NodeState::Running,
+            pid,
+            cpu: None,
+            rss_kb: None,
+        });
+        let (Some(stdout), Some(stderr)) = (stdout, stderr) else {
+            let _ = shutdown_nodes(&mut running, true);
+            bail!("node `{}` has no piped stdio", node.name);
+        };
+        hub.spawn_reader(node.name.clone(), stdout);
+        hub.spawn_reader(node.name.clone(), stderr);
     }
 
     // In a terminal, Ctrl-C reaches the whole foreground process group, so the
-    // nodes get SIGINT at the same moment we do. This handler exists so that we
-    // stop supervising and start reaping instead of tearing down immediately.
+    // nodes get SIGINT at the same moment we do. Raw mode swallows that, and
+    // the console delivers SIGINT itself. This handler covers a signal that
+    // arrives from outside the tty.
     let interrupted = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&interrupted);
-    ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst))
-        .context("installing signal handler")?;
-
-    let mut failure = None;
-    'supervise: loop {
-        if interrupted.load(Ordering::SeqCst) {
-            println!("[cev] interrupted, shutting down");
-            break;
-        }
-        for (name, child) in &mut running {
-            if let Some(status) = child.try_wait()? {
-                // Any node exiting means the stack is no longer the stack, so
-                // bring the rest down rather than limping along.
-                println!("[cev] {name} exited: {status}");
-                if !status.success() {
-                    failure = Some(format!("node `{name}` exited with {status}"));
-                }
-                break 'supervise;
-            }
-        }
-        std::thread::sleep(POLL);
+    if let Err(err) = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst)) {
+        let _ = shutdown_nodes(&mut running, true);
+        return Err(err).context("installing signal handler");
     }
 
-    shutdown(&mut running)?;
+    let mut console = if tty {
+        match Console::enter(&car.name, &names) {
+            Ok(console) => Some(console),
+            Err(err) => {
+                let _ = shutdown_nodes(&mut running, true);
+                return Err(err);
+            }
+        }
+    } else {
+        None
+    };
+
+    if let Some(console) = &mut console
+        && let Err(err) = console.draw(&hub, &snapshot(&running, &hub))
+    {
+        let _ = shutdown_nodes(&mut running, false);
+        return Err(err);
+    }
+
+    let mut failure = None;
+    let mut user_stop = false;
+    let mut next_sample = Instant::now();
+    loop {
+        if interrupted.load(Ordering::SeqCst) {
+            user_stop = true;
+            break;
+        }
+        let stop = match poll_exits(&mut running) {
+            Ok(stop) => stop,
+            Err(err) => {
+                let _ = shutdown_nodes(&mut running, console.is_none());
+                return Err(err);
+            }
+        };
+        match stop {
+            Stop::Continue => {}
+            Stop::Exited {
+                failure: why,
+                report,
+            } => {
+                if console.is_none() {
+                    println!("[cev] {report}");
+                }
+                failure = why;
+                break;
+            }
+        }
+        if Instant::now() >= next_sample {
+            for node in running.iter_mut().filter(|node| node.state.is_running()) {
+                if let Some(sample) = status::sample_pid(node.pid) {
+                    node.cpu = Some(sample.cpu);
+                    node.rss_kb = Some(sample.rss_kb);
+                }
+            }
+            next_sample = Instant::now() + SAMPLE;
+        }
+        if let Some(console) = &mut console {
+            let action = match console.poll(POLL) {
+                Ok(action) => action,
+                Err(_) if interrupted.load(Ordering::SeqCst) => Action::Interrupt,
+                Err(err) => {
+                    let _ = shutdown_nodes(&mut running, false);
+                    return Err(err);
+                }
+            };
+            match action {
+                Action::Interrupt => {
+                    interrupted.store(true, Ordering::SeqCst);
+                    user_stop = true;
+                    break;
+                }
+                Action::Stay => {
+                    if let Err(err) = console.draw(&hub, &snapshot(&running, &hub)) {
+                        let _ = shutdown_nodes(&mut running, false);
+                        return Err(err);
+                    }
+                }
+            }
+        } else {
+            print_pending(&hub);
+            std::thread::sleep(POLL);
+        }
+    }
+
+    if user_stop && console.is_none() {
+        println!("[cev] interrupted, shutting down");
+    }
+    if user_stop && console.is_some() {
+        // Raw mode swallows the tty's SIGINT, so the nodes never see the
+        // Ctrl-C the console just handled. Deliver it, then wait out the grace.
+        interrupt_nodes(&running);
+    }
+    if let Some(console) = &mut console {
+        let _ = console.draw(&hub, &snapshot(&running, &hub));
+    }
+    shutdown_nodes(&mut running, console.is_none())?;
+    // Readers see EOF when the pipe closes. One poll lets the last line land.
+    std::thread::sleep(POLL);
+
+    let hold = failure.is_some() && console.is_some();
+    if let Some(console) = &mut console
+        && hold
+    {
+        console.show_status();
+        loop {
+            console.draw(&hub, &snapshot(&running, &hub))?;
+            if interrupted.load(Ordering::SeqCst) {
+                break;
+            }
+            match console.poll(POLL) {
+                Ok(Action::Interrupt) => break,
+                Ok(Action::Stay) => {}
+                Err(_) if interrupted.load(Ordering::SeqCst) => break,
+                Err(err) => return Err(err),
+            }
+        }
+    }
+    drop(console);
+    if !hold {
+        print!("{}", status::render_table(&snapshot(&running, &hub)));
+        let _ = std::io::stdout().flush();
+    }
 
     match failure {
         Some(message) => bail!(message),
@@ -77,13 +233,86 @@ pub fn launch(root: &Path, car: &Car, build: bool) -> Result<()> {
     }
 }
 
+enum Stop {
+    Continue,
+    Exited {
+        failure: Option<String>,
+        report: String,
+    },
+}
+
+/// Any node exiting means the stack is no longer the stack.
+fn poll_exits(running: &mut [RunningNode]) -> Result<Stop> {
+    for node in running.iter_mut() {
+        if !node.state.is_running() {
+            continue;
+        }
+        if let Some(status) = node
+            .child
+            .try_wait()
+            .with_context(|| format!("waiting on {}", node.name))?
+        {
+            node.state = status::state_of(status);
+            let failure = if status.success() {
+                None
+            } else {
+                Some(format!("node `{}` exited with {status}", node.name))
+            };
+            return Ok(Stop::Exited {
+                failure,
+                report: format!("{} exited: {status}", node.name),
+            });
+        }
+    }
+    Ok(Stop::Continue)
+}
+
+fn snapshot(running: &[RunningNode], hub: &LogHub) -> Vec<status::NodeStatus> {
+    running
+        .iter()
+        .map(|node| status::NodeStatus {
+            name: node.name.clone(),
+            state: node.state,
+            pid: node.pid,
+            cpu_percent: node.cpu,
+            rss_kb: node.rss_kb,
+            last_line: hub.last_line(&node.name),
+        })
+        .collect()
+}
+
+fn print_pending(hub: &LogHub) {
+    let lines = hub.drain_pending();
+    if lines.is_empty() {
+        return;
+    }
+    let mut out = std::io::stdout().lock();
+    for line in lines {
+        let _ = writeln!(out, "[{}] {}", line.node, line.text);
+    }
+    let _ = out.flush();
+}
+
+fn interrupt_nodes(running: &[RunningNode]) {
+    for node in running {
+        if node.state.is_running() {
+            unsafe { libc::kill(node.pid as libc::pid_t, libc::SIGINT) };
+        }
+    }
+}
+
 /// Wait out the grace period, then kill whatever is left.
-fn shutdown(running: &mut [(String, Child)]) -> Result<()> {
+fn shutdown_nodes(running: &mut [RunningNode], announce: bool) -> Result<()> {
     let deadline = Instant::now() + GRACE;
     loop {
         let mut alive = 0;
-        for (_, child) in running.iter_mut() {
-            if child.try_wait()?.is_none() {
+        for node in running.iter_mut() {
+            if !node.state.is_running() {
+                continue;
+            }
+            if let Some(status) = node.child.try_wait()? {
+                node.state = status::state_of(status);
+            } else {
                 alive += 1;
             }
         }
@@ -92,12 +321,22 @@ fn shutdown(running: &mut [(String, Child)]) -> Result<()> {
         }
         std::thread::sleep(POLL);
     }
-    for (name, child) in running.iter_mut() {
-        if child.try_wait()?.is_none() {
-            println!("[cev] {name} did not exit within {GRACE:?}, killing");
-            let _ = child.kill();
-            let _ = child.wait();
+    for node in running.iter_mut() {
+        if !node.state.is_running() {
+            continue;
         }
+        if let Some(status) = node.child.try_wait()? {
+            node.state = status::state_of(status);
+            continue;
+        }
+        if announce {
+            println!("[cev] {} did not exit within {GRACE:?}, killing", node.name);
+        }
+        let _ = node.child.kill();
+        node.state = match node.child.wait() {
+            Ok(status) => status::state_of(status),
+            Err(_) => NodeState::Signaled(9),
+        };
     }
     Ok(())
 }
@@ -336,9 +575,13 @@ pub fn render_launch_script(
         return script;
     }
 
+    // `$RUN` is `<install_dir>/run`, next to `bin/` and outside `config/`,
+    // so deploy's rsync of the car directory does not delete logs.
     script.push_str(
         "BIN=$(CDPATH= cd -- \"$(dirname \"$0\")\" && pwd)\n\
-         CONFIG=$(CDPATH= cd -- \"$BIN/..\" && pwd)/config\n",
+         CONFIG=$(CDPATH= cd -- \"$BIN/..\" && pwd)/config\n\
+         RUN=$(CDPATH= cd -- \"$BIN/..\" && pwd)/run\n\
+         mkdir -p \"$RUN\" || exit 1\n",
     );
     script.push_str(&format!(
         "export CEV_CAR={}\nexport CEV_CAR_DIR=\"$CONFIG\"\n",
@@ -401,10 +644,14 @@ fi
 
 pids=()
 names=()
+tailpid=
 
 stop() {
   local code=$1
   trap '' INT TERM HUP
+  if [[ -n "$tailpid" ]]; then
+    kill -KILL "$tailpid" 2>/dev/null || true
+  fi
   local i=0
   while [[ "$i" -lt "${#pids[@]}" ]]; do
     kill -KILL "${pids[$i]}" 2>/dev/null || true
@@ -425,13 +672,35 @@ trap 'rm -f "$BIN/launch.pid"' EXIT
         script.push_str(&start_block(node));
     }
     script.push_str(
-        r#"while true; do
+        r#"# tail is the all-channel on this tty. It shares the process group; stop kills it.
+tail -n +1 -F "$RUN"/*.log &
+tailpid=$!
+
+while true; do
+  tmp="$RUN/status.tmp"
+  : > "$tmp"
+  i=0
+  while [[ "$i" -lt "${#pids[@]}" ]]; do
+    if kill -0 "${pids[$i]}" 2>/dev/null; then
+      state=running
+      sample=$(ps -o pid=,pcpu=,rss= -p "${pids[$i]}" 2>/dev/null | head -n 1)
+    else
+      state=dead
+      sample=
+    fi
+    printf '%s\t%s\t%s\n' "${names[$i]}" "$state" "$sample" >> "$tmp"
+    i=$((i + 1))
+  done
+  mv "$tmp" "$RUN/status"
+
   i=0
   while [[ "$i" -lt "${#pids[@]}" ]]; do
     if ! kill -0 "${pids[$i]}" 2>/dev/null; then
       wait "${pids[$i]}"
       status=$?
       echo "launch: ${names[$i]} exited: $status" >&2
+      echo "launch: last lines:" >&2
+      tail -n 20 "$RUN/${names[$i]}.log" >&2
       stop "$status"
     fi
     i=$((i + 1))
@@ -444,7 +713,8 @@ done
 }
 
 fn start_block(node: &LaunchNode) -> String {
-    let mut block = format!("# {}\n(\n  exec 9>&-\n", node.name);
+    let log = shell_single_quote(&format!("{}.log", node.name));
+    let mut block = format!("# {}\n: > \"$RUN\"/{log}\n(\n  exec 9>&-\n", node.name);
     for (key, value) in &node.env {
         block.push_str("  ");
         block.push_str(&export_line(key, value));
@@ -456,10 +726,13 @@ fn start_block(node: &LaunchNode) -> String {
         block.push(' ');
         block.push_str(&shell_single_quote(arg));
     }
-    block.push_str(&format!(
-        "\n) &\npids+=(\"$!\")\nnames+=({})\n",
-        shell_single_quote(&node.name)
-    ));
+    // Redirect on the node itself so `$!` stays the node. A pipe here would
+    // make stop signal the pipe stage and leave the lidar process running.
+    block.push_str(" >>\"$RUN\"/");
+    block.push_str(&log);
+    block.push_str(" 2>&1\n) &\npids+=(\"$!\")\nnames+=(");
+    block.push_str(&shell_single_quote(&node.name));
+    block.push_str(")\n");
     block
 }
 
@@ -551,7 +824,21 @@ mod tests {
                 < script.find("export 'RUST_LOG'='info'").unwrap()
         );
         assert!(script.contains(&export_line("MSG", "it's fine")));
-        assert!(script.contains("exec \"$BIN\"/'zenoh_wrapper' '--note' 'a b'\n"));
+        assert!(script.contains(
+            "exec \"$BIN\"/'zenoh_wrapper' '--note' 'a b' >>\"$RUN\"/'perception.log' 2>&1\n"
+        ));
+        assert!(script.contains("mkdir -p \"$RUN\" || exit 1"));
+        assert!(script.contains("tail -n +1 -F \"$RUN\"/*.log &\ntailpid=$!"));
+        assert!(script.contains("kill -KILL \"$tailpid\""));
+        assert!(script.contains("mv \"$tmp\" \"$RUN/status\""));
+        assert!(script.contains("tail -n 20 \"$RUN/${names[$i]}.log\""));
+        assert!(
+            script
+                .lines()
+                .filter(|line| line.contains("exec \"$BIN\"/"))
+                .all(|line| !line.contains('|'))
+        );
+        assert!(!script.contains("| tee"));
         assert!(script.contains("flock -n 9"));
         assert!(script.contains("kill -KILL"));
         assert!(!script.contains("set -m"));
@@ -635,8 +922,14 @@ optional = true
 
         let script = render_launch_script(&car.name, "/opt/cev", &car.env, &nodes);
         assert!(script.contains("export 'RUST_LOG'='info'"));
-        assert!(script.contains("exec \"$BIN\"/'teleop' '--dry-run' '--extra'\n"));
-        assert!(script.contains("exec \"$BIN\"/'a_star' '--map' 'track'\n"));
+        assert!(script.contains(
+            "exec \"$BIN\"/'teleop' '--dry-run' '--extra' >>\"$RUN\"/'teleop.log' 2>&1\n"
+        ));
+        assert!(
+            script.contains(
+                "exec \"$BIN\"/'a_star' '--map' 'track' >>\"$RUN\"/'planning.log' 2>&1\n"
+            )
+        );
         let teleop_at = script.find("teleop").unwrap();
         assert!(teleop_at < script.find("a_star").unwrap());
         assert!(!script.contains("imu-gps"));
@@ -740,8 +1033,7 @@ optional = true
             "pgrp",
             "#!/bin/bash\ntrap '' INT\necho $$ > \"$1\"\nmkfifo \"$1.fifo\"\nexec 3>\"$1.fifo\"\nexec sleep 30\n",
         );
-        let launch_pid =
-            std::fs::read_to_string(running.tmp.path.join("bin/launch.pid")).unwrap();
+        let launch_pid = std::fs::read_to_string(running.tmp.path.join("bin/launch.pid")).unwrap();
         let sleeper = std::fs::read_to_string(&running.sleeper_pid).unwrap();
         let launch_pid = launch_pid.trim();
         let sleeper_pid = sleeper.trim();
