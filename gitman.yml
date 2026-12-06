@@ -151,7 +151,7 @@ sources:
       -
   - repo: https://github.com/cornellev/car.git
     name: urban-concept
-    rev: erica/merceves
+    rev: jaiden/uc26
     type: git
     params:
     sparse_paths:
@@ -160,6 +160,7 @@ sources:
       - auto/gamepad
       - auto/dead-reckoning
       - auto/fixposition
+      - auto/teleop_board
     links:
       - source: auto/teleop
         target: nodes/teleop
@@ -171,6 +172,8 @@ sources:
         target: nodes/deadreckoning
       - source: auto/fixposition
         target: nodes/fixposition
+      - source: auto/teleop_board
+        target: nodes/teleop_board
     scripts:
       -
     patches:
@@ -305,7 +308,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/car.git
     name: urban-concept
-    rev: 2d1af843afe6bba2f89fc05ba731bb74872cfcba
+    rev: 679d5701795bb118a299343645ca26c877b08ade
     type: git
     params:
     sparse_paths:
@@ -314,6 +317,7 @@ sources_locked:
       - auto/gamepad
       - auto/dead-reckoning
       - auto/fixposition
+      - auto/teleop_board
     links:
       - source: auto/teleop
         target: nodes/teleop
@@ -325,6 +329,8 @@ sources_locked:
         target: nodes/deadreckoning
       - source: auto/fixposition
         target: nodes/fixposition
+      - source: auto/teleop_board
+        target: nodes/teleop_board
     scripts:
       -
     patches:

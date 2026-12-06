@@ -1,0 +1,96 @@
+# UC26 -- Orin Nano testbed. Same autonomy loop as MerCEVes, with the teleop board
+# instead of the Pico. Fill host and user before `cev deploy uc26`.
+
+name = "uc26"
+description = "UC26 autonomous testbed (Orin Nano)"
+
+[env]
+RUST_LOG = "info"
+
+[deploy]
+host = ""
+user = ""
+target = "aarch64-unknown-linux-gnu"
+builder = "cross"                 # "cross" (docker) or "cargo" (host linker)
+install_dir = "/opt/cev"
+# restart_cmd = "systemctl --user restart cev.target"
+
+# rust-inekf exits after one print, and launch stops every node when one exits.
+[[nodes]]
+name = "estimation"
+package = "rust-inekf"
+enabled = false
+
+# Headless RoboSense decoder. Reads lidar.yaml beside this file.
+[[nodes]]
+name = "perception"
+package = "virtual-rgbd-sensor"
+bin = "zenoh_protobuf"
+
+[[nodes]]
+name = "planning"
+package = "costmap_planner_rs"
+bin = "a_star"
+
+[[nodes]]
+name = "control"
+package = "pure_pursuit"
+
+# Teleop board. Decodes protobuf ackermann and publishes wheel speed and steering.
+[[nodes]]
+name = "teleop"
+package = "teleop_board"
+
+# SPI IMU on /dev/spidev0.0. Prints samples. Panics if the device is missing,
+# and launch then stops every other node.
+[[nodes]]
+name = "imu-gps"
+package = "imu-gps-node"
+enabled = false
+
+# Bicycle-model odometry from the car repo. Skipped when that directory is absent.
+# Owns pose, vehicle state, and pose_world. Before enabling fixposition, set
+# args = ["--compare"] so this node only publishes cev/localization/dead_reckoning.
+[[nodes]]
+name = "deadreckoning"
+package = "cev_odometry"
+optional = true
+
+# Vision-RTK 2. Off until fixposition.toml has the sensor IP and hardware.toml
+# has a measured [fixposition] mount. Exits at startup if either is missing.
+# Do not enable while deadreckoning is still publishing pose.
+[[nodes]]
+name = "fixposition"
+package = "fixposition"
+enabled = false
+
+# CLRNet lanes from the ZED -> cev/perception/lane_costmap. Reads lane_seg.toml beside this file.
+# Off until the car has the GPU runtime and model (rust-laneseg README, "On the car"), and
+# zed-reader runs: launch stops every node when one exits, and this one exits without them.
+[[nodes]]
+name = "lane-seg"
+package = "clrnet-lane"
+enabled = false
+
+[nodes.env]
+ORT_DYLIB_PATH = "/opt/cev/ort-runtime/onnxruntime/capi/libonnxruntime.so.1.24.0"
+LD_LIBRARY_PATH = "/opt/cev/ort-runtime/onnxruntime/capi:/opt/cev/ort-runtime/tensorrt_libs:/opt/cev/ort-runtime/nvidia/cu13/lib:/opt/cev/ort-runtime/nvidia/cudnn/lib"
+
+# ZED frames for lane-seg. Off until the SDK is on the car. Launch stops every node when one exits.
+[[nodes]]
+name = "zed-reader"
+package = "zed-reader"
+enabled = false
+
+# Temporary EKF. Off while deadreckoning owns cev/localization/pose.
+[[nodes]]
+name = "holdover-ekf"
+package = "holdover-ekf"
+enabled = false
+
+# SST planner. Off while a_star publishes cev/planning/local_path. Do not enable both.
+[[nodes]]
+name = "sst-planner"
+package = "sst_planner"
+bin = "sst_node"
+enabled = false
