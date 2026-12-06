@@ -89,7 +89,7 @@ builds on its own. `cev launch` sets `CEV_CAR_DIR` to the car directory.
 | `costmap-planner-rust` | planning | yes, `nodes/planning` (`costmap_planner_rs` on `zenoh-impl`) |
 | `SSTPlannerRust` | SST planner | yes, `nodes/sst-planner`; `enabled = false` so it does not publish the same path as `a_star` |
 | `pure_pursuit` | control | yes, `nodes/control` |
-| `car` (gitman name `urban-concept`) | teleop, imu-gps, gamepad, dead reckoning | yes, `nodes/teleop`, `nodes/imu-gps`, `nodes/gamepad`, and `nodes/deadreckoning` (`auto/dead-reckoning`) on `erica/merceves`. The GitHub repo moved to `cornellev/car`; the clone directory stays `repos/urban-concept` |
+| `car` (gitman name `urban-concept`) | teleop, imu-gps, gamepad, dead reckoning, Fixposition Vision-RTK 2 | yes, `nodes/teleop`, `nodes/imu-gps`, `nodes/gamepad`, `nodes/deadreckoning` (`auto/dead-reckoning`), and `nodes/fixposition` (`auto/fixposition`) on `erica/merceves`. The RTK node stays disabled until `fixposition.toml` has the sensor IP and `hardware.toml` has a measured `[fixposition]` mount; enabling it requires `deadreckoning` `args = ["--compare"]`. The GitHub repo moved to `cornellev/car`; the clone directory stays `repos/urban-concept` |
 
 Steering is limited to 11 degrees. Teleop closes the loop on the Pico's encoder angle, and pure pursuit and gamepad publish that angle in radians.
 

@@ -159,6 +159,7 @@ sources:
       - auto/imu-gps-node
       - auto/gamepad
       - auto/dead-reckoning
+      - auto/fixposition
     links:
       - source: auto/teleop
         target: nodes/teleop
@@ -168,6 +169,8 @@ sources:
         target: nodes/gamepad
       - source: auto/dead-reckoning
         target: nodes/deadreckoning
+      - source: auto/fixposition
+        target: nodes/fixposition
     scripts:
       -
     patches:
@@ -302,7 +305,7 @@ sources_locked:
       -
   - repo: https://github.com/cornellev/car.git
     name: urban-concept
-    rev: dbc348a4bb42f91ee3fb1dc8feb53531f4f43fb4
+    rev: 2d1af843afe6bba2f89fc05ba731bb74872cfcba
     type: git
     params:
     sparse_paths:
@@ -310,6 +313,7 @@ sources_locked:
       - auto/imu-gps-node
       - auto/gamepad
       - auto/dead-reckoning
+      - auto/fixposition
     links:
       - source: auto/teleop
         target: nodes/teleop
@@ -319,6 +323,8 @@ sources_locked:
         target: nodes/gamepad
       - source: auto/dead-reckoning
         target: nodes/deadreckoning
+      - source: auto/fixposition
+        target: nodes/fixposition
     scripts:
       -
     patches:

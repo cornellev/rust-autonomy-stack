@@ -139,6 +139,19 @@ pub struct Hardware {
     pub footprint_radius_m: f64,
     #[serde(default)]
     pub lidar: LidarMount,
+    /// Vision-RTK 2 reference mark in the vehicle frame. Absent until measured.
+    #[serde(default)]
+    pub fixposition: Option<FixpositionMount>,
+}
+
+/// Sensor origin relative to the rear axle. `yaw_deg` is sensor +X from vehicle +X.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FixpositionMount {
+    pub x_m: f64,
+    pub y_m: f64,
+    pub z_m: f64,
+    pub yaw_deg: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -182,7 +195,7 @@ impl Hardware {
             path: path.clone(),
             source,
         })?;
-        if ![
+        let mut values = vec![
             hardware.wheelbase_m,
             hardware.wheel_radius_m,
             hardware.max_steering_deg,
@@ -190,10 +203,14 @@ impl Hardware {
             hardware.lidar.x_m,
             hardware.lidar.y_m,
             hardware.lidar.z_m,
-        ]
-        .iter()
-        .all(|value| value.is_finite())
-        {
+            hardware.lidar.roll_deg,
+            hardware.lidar.pitch_deg,
+            hardware.lidar.yaw_deg,
+        ];
+        if let Some(mount) = &hardware.fixposition {
+            values.extend([mount.x_m, mount.y_m, mount.z_m, mount.yaw_deg]);
+        }
+        if !values.iter().all(|value| value.is_finite()) {
             return Err(ConfigError::Invalid {
                 path,
                 message: "hardware.toml has a non-finite length or angle".to_string(),
@@ -420,7 +437,23 @@ mod tests {
         assert_eq!(hw.wheelbase_m, 0.66);
         assert_eq!(hw.lidar.x_m, 0.5);
         assert_eq!(hw.lidar.y_m, 0.0);
+        assert!(hw.fixposition.is_none());
         assert!((hw.max_steering_rad() - 11.0_f64.to_radians()).abs() < 1e-12);
+        std::fs::write(
+            dir.join("hardware.toml"),
+            "wheelbase_m = 0.66\nwheel_radius_m = 0.13\nmax_steering_deg = 11.0\nfootprint_radius_m = 0.45\n\n[fixposition]\nx_m = 0.4\ny_m = -0.1\nz_m = 0.2\nyaw_deg = 2.0\n",
+        )
+        .unwrap();
+        let hw = Hardware::load(&dir).unwrap().unwrap();
+        let mount = hw.fixposition.unwrap();
+        assert_eq!(mount.x_m, 0.4);
+        assert_eq!(mount.y_m, -0.1);
+        std::fs::write(
+            dir.join("hardware.toml"),
+            "wheelbase_m = 0.66\nwheel_radius_m = 0.13\nmax_steering_deg = 11.0\nfootprint_radius_m = 0.45\n\n[fixposition]\nx_m = nan\ny_m = 0\nz_m = 0\nyaw_deg = 0\n",
+        )
+        .unwrap();
+        assert!(Hardware::load(&dir).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

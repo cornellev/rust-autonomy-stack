@@ -1,0 +1,8 @@
+# Vision-RTK 2 TCP endpoint. Set host before enabling the fixposition node.
+# Web UI: firmware >= 2.85.3, TCP0 outputs FP_A-ODOMENU and FP_A-LLH,
+# ENU automatic, point-of-interest offset zero, NTRIP on the sensor.
+host = ""
+port = 21000
+require_rtk = false
+# First valid rear-axle fix becomes (0, 0). Set false for a surveyed ENU origin.
+zero_origin = true

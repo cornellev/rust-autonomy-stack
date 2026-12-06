@@ -204,6 +204,10 @@ fn check(root: &std::path::Path, cars_dir: &std::path::Path, only: Option<&str>)
     };
     for name in cars {
         let car = Car::load(cars_dir, &name)?;
+        if let Err(err) = cev_config::Hardware::load(&car.dir) {
+            ui::error(err.to_string());
+            problems += 1;
+        }
         ui::status(
             "Checking",
             format!("car {name}: {} node(s)", car.nodes.len()),

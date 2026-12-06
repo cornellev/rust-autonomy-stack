@@ -33,7 +33,17 @@ name = "imu-gps"
 package = "imu-gps-node"
 
 # Bicycle-model odometry from the car repo. Skipped when that directory is absent.
+# Owns pose, vehicle state, and pose_world. Before enabling fixposition, set
+# args = ["--compare"] so this node only publishes cev/localization/dead_reckoning.
 [[nodes]]
 name = "deadreckoning"
 package = "cev_odometry"
 optional = true
+
+# Vision-RTK 2. Off until fixposition.toml has the sensor IP and hardware.toml
+# has a measured [fixposition] mount. Exits at startup if either is missing.
+# Do not enable while deadreckoning is still publishing pose.
+[[nodes]]
+name = "fixposition"
+package = "fixposition"
+enabled = false
