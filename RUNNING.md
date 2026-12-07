@@ -143,7 +143,7 @@ For each enabled node with a `package`:
 1. `cross build --release --target <triple> -p <package>` (or `cargo`),
 2. `ssh <user>@<host> mkdir -p <install_dir>/{bin,config}`,
 3. `rsync` the binaries to `<install_dir>/bin/`,
-4. `rsync` `<install_dir>/bin/launch`, the script that starts the enabled cargo nodes with profile args baked in,
+4. `rsync` `<install_dir>/bin/launch`, the script that starts `zenohd` when the car sets `zenohd`, then the enabled cargo nodes with profile args baked in,
 5. `rsync --delete cars/<car>/ ` to `<install_dir>/config/`,
 6. `ssh <user>@<host> <restart_cmd>` if the car sets one.
 
@@ -158,5 +158,5 @@ On the car, run
 `<install_dir>/bin/launch` (`/opt/cev/bin/launch` for MerCEVes and teleop). One
 node exiting stops the rest, and a second start exits while that stack holds
 the lock. Those two cars share `/opt/cev`, so the stamp has to match the car
-you name; deploy that car again to switch. The car needs `bash` and `flock`.
+you name; deploy that car again to switch. The car needs `bash` and `flock`. A car that sets `zenohd` also needs that binary on `PATH`; the script exits before starting nodes when it is missing.
 `restart_cmd` still runs afterward when the manifest sets one.

@@ -289,7 +289,16 @@ fn install_launch_script(
         }
     }
 
-    let script = render_launch_script(&car.name, install_dir, &car.env, nodes);
+    if let Some(listen) = &car.zenohd {
+        println!("[cev]   zenohd -l {listen}");
+    }
+    let script = render_launch_script(
+        &car.name,
+        install_dir,
+        &car.env,
+        nodes,
+        car.zenohd.as_deref(),
+    );
     if script_car_stamp(&script) != Some(car.name.as_str()) {
         bail!("launch script for `{}` is missing its car stamp", car.name);
     }

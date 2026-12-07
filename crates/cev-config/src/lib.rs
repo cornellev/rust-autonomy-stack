@@ -46,6 +46,10 @@ pub struct Car {
     pub env: BTreeMap<String, String>,
     /// Where `cev deploy` puts things. Absent means this car is launch-only.
     pub deploy: Option<Deploy>,
+    /// Listen endpoint for `zenohd`, started by the on-car launch script.
+    /// `cev launch` on a laptop does not start it.
+    #[serde(default)]
+    pub zenohd: Option<String>,
     #[serde(default, rename = "nodes")]
     pub nodes: Vec<Node>,
     /// Filled in by [`Car::load`]; not read from the file.
@@ -372,6 +376,13 @@ impl Car {
                 self.name
             )));
         }
+        if self
+            .zenohd
+            .as_ref()
+            .is_some_and(|listen| listen.trim().is_empty())
+        {
+            return Err(invalid("zenohd listen endpoint is empty".to_string()));
+        }
 
         let mut seen = BTreeMap::new();
         for node in &self.nodes {
@@ -526,6 +537,7 @@ profile = "dry-run"
             description: String::new(),
             env: BTreeMap::new(),
             deploy: None,
+            zenohd: None,
             nodes: vec![
                 node("control", "pure_pursuit", false),
                 node("deadreckoning", "cev_odometry", true),

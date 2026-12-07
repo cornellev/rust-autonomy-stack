@@ -1,5 +1,5 @@
 # UC26 -- Orin Nano testbed. Same autonomy loop as MerCEVes, with the teleop board
-# instead of the Pico. Fill host and user before `cev deploy uc26`.
+# instead of the Pico.
 
 name = "uc26"
 description = "UC26 autonomous testbed (Orin Nano)"
@@ -7,9 +7,13 @@ description = "UC26 autonomous testbed (Orin Nano)"
 [env]
 RUST_LOG = "info"
 
+# Router for a laptop on another subnet. The on-car launch script starts it
+# and stops it with the stack. Nodes still scout over multicast.
+zenohd = "tcp/0.0.0.0:7447"
+
 [deploy]
-host = ""
-user = ""
+host = "192.168.8.181"
+user = "cev"
 target = "aarch64-unknown-linux-gnu"
 builder = "cross"                 # "cross" (docker) or "cargo" (host linker)
 install_dir = "/opt/cev"
@@ -48,21 +52,18 @@ name = "imu-gps"
 package = "imu-gps-node"
 enabled = false
 
-# Bicycle-model odometry from the car repo. Skipped when that directory is absent.
-# Owns pose, vehicle state, and pose_world. Before enabling fixposition, set
-# args = ["--compare"] so this node only publishes cev/localization/dead_reckoning.
+# No wheel RPM on this car, so bicycle-model odometry has nothing to integrate.
 [[nodes]]
 name = "deadreckoning"
 package = "cev_odometry"
+enabled = false
 optional = true
 
-# Vision-RTK 2. Off until fixposition.toml has the sensor IP and hardware.toml
-# has a measured [fixposition] mount. Exits at startup if either is missing.
-# Do not enable while deadreckoning is still publishing pose.
+# Vision-RTK 2 at 10.0.2.1. Owns pose, vehicle state, and pose_world.
+# Exits at startup if fixposition.toml or the [fixposition] mount is missing.
 [[nodes]]
 name = "fixposition"
 package = "fixposition"
-enabled = false
 
 # CLRNet lanes from the ZED -> cev/perception/lane_costmap. Reads lane_seg.toml beside this file.
 # Off until the car has the GPU runtime and model (rust-laneseg README, "On the car"), and
@@ -82,7 +83,7 @@ name = "zed-reader"
 package = "zed-reader"
 enabled = false
 
-# Temporary EKF. Off while deadreckoning owns cev/localization/pose.
+# Temporary EKF. Off. FixPosition owns cev/localization/pose once it is enabled.
 [[nodes]]
 name = "holdover-ekf"
 package = "holdover-ekf"

@@ -568,6 +568,7 @@ pub fn render_launch_script(
     install_dir: &str,
     car_env: &BTreeMap<String, String>,
     nodes: &[LaunchNode],
+    zenohd: Option<&str>,
 ) -> String {
     let mut script = format!("#!/bin/bash\n# cev-car: {car_name}\n# install: {install_dir}\n");
     if nodes.is_empty() {
@@ -592,11 +593,23 @@ pub fn render_launch_script(
         script.push('\n');
     }
     script.push('\n');
-    script.push_str(&supervisor(nodes));
+    script.push_str(&supervisor(nodes, zenohd));
     script
 }
 
-fn supervisor(nodes: &[LaunchNode]) -> String {
+fn zenohd_block(listen: &str) -> String {
+    let listen = shell_single_quote(listen);
+    format!(
+        "if ! command -v zenohd >/dev/null 2>&1; then\n  \
+         echo \"launch: zenohd is required\" >&2\n  \
+         exit 1\nfi\n\
+         : > \"$RUN\"/zenohd.log\n(\n  exec 9>&-\n  \
+         exec zenohd -l {listen} >>\"$RUN\"/zenohd.log 2>&1\n) &\n\
+         pids+=(\"$!\")\nnames+=('zenohd')\n"
+    )
+}
+
+fn supervisor(nodes: &[LaunchNode], zenohd: Option<&str>) -> String {
     let mut seen = Vec::new();
     let mut bins = String::new();
     for node in nodes {
@@ -668,6 +681,9 @@ trap 'rm -f "$BIN/launch.pid"' EXIT
 
 "#,
     );
+    if let Some(listen) = zenohd {
+        script.push_str(&zenohd_block(listen));
+    }
     for node in nodes {
         script.push_str(&start_block(node));
     }
@@ -812,7 +828,7 @@ mod tests {
             args: vec!["--note".to_string(), "a b".to_string()],
             env: node_env,
         }];
-        let script = render_launch_script("merceves", "/opt/cev", &car_env, &nodes);
+        let script = render_launch_script("merceves", "/opt/cev", &car_env, &nodes, None);
 
         let mut lines = script.lines();
         assert_eq!(lines.next(), Some("#!/bin/bash"));
@@ -849,7 +865,7 @@ mod tests {
 
     #[test]
     fn empty_stack_exits() {
-        let script = render_launch_script("merceves", "/opt/cev", &BTreeMap::new(), &[]);
+        let script = render_launch_script("merceves", "/opt/cev", &BTreeMap::new(), &[], None);
         assert!(script.contains("launch: no nodes"));
         assert_eq!(script_car_stamp(&script), Some("merceves"));
         bash_syntax(&script);
@@ -920,7 +936,7 @@ optional = true
         assert_eq!(nodes[1].bin, "a_star");
         assert_eq!(nodes[1].args, ["--map", "track"]);
 
-        let script = render_launch_script(&car.name, "/opt/cev", &car.env, &nodes);
+        let script = render_launch_script(&car.name, "/opt/cev", &car.env, &nodes, None);
         assert!(script.contains("export 'RUST_LOG'='info'"));
         assert!(script.contains(
             "exec \"$BIN\"/'teleop' '--dry-run' '--extra' >>\"$RUN\"/'teleop.log' 2>&1\n"
@@ -936,6 +952,63 @@ optional = true
         assert!(!script.contains("ros2"));
         assert!(!script.contains("cev_odometry"));
         bash_syntax(&script);
+    }
+
+    #[test]
+    fn zenohd_starts_first_and_dies_with_the_stack() {
+        let tmp = Scratch::new("zenohd");
+        let bin = tmp.path.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(tmp.path.join("config")).unwrap();
+        let router_pid = tmp.path.join("zenohd.pid");
+        let started = tmp.path.join("started");
+        write_exe(
+            &bin.join("sleeper"),
+            "#!/bin/bash\ni=0\nwhile [[ ! -s \"$2\" && \"$i\" -lt 50 ]]; do\n  sleep 0.05\n  i=$((i + 1))\ndone\ntouch \"$1\"\nexit 1\n",
+        );
+        let stub = flock_stub(&tmp.path.join("stub"));
+        write_exe(
+            &stub.join("zenohd"),
+            &format!(
+                "#!/bin/bash\necho $$ > {}\nexec sleep 30\n",
+                shell_single_quote(&router_pid.display().to_string())
+            ),
+        );
+        let nodes = vec![LaunchNode {
+            name: "sleeper".to_string(),
+            bin: "sleeper".to_string(),
+            args: vec![
+                started.display().to_string(),
+                router_pid.display().to_string(),
+            ],
+            env: BTreeMap::new(),
+        }];
+        let script = render_launch_script(
+            "uc26",
+            "/opt/cev",
+            &BTreeMap::new(),
+            &nodes,
+            Some("tcp/0.0.0.0:7447"),
+        );
+        let router_at = script.find("exec zenohd -l 'tcp/0.0.0.0:7447'").unwrap();
+        assert!(router_at < script.find("exec \"$BIN\"/'sleeper'").unwrap());
+        bash_syntax(&script);
+
+        let launch = write_script(&bin.join("launch"), &script);
+        let mut session = Session::spawn(&launch, &stub);
+        let status = session.wait_timeout(Duration::from_secs(3));
+        assert!(!status.success(), "{}", session.output());
+        assert!(started.exists(), "node never started\n{}", session.output());
+        let pid = std::fs::read_to_string(&router_pid)
+            .unwrap_or_else(|_| panic!("zenohd never started\n{}", session.output()));
+        let alive = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "zenohd {pid} still running\n{}", session.output());
     }
 
     #[test]
@@ -966,7 +1039,7 @@ optional = true
                 env: BTreeMap::new(),
             },
         ];
-        let script = render_launch_script("merceves", "/opt/cev", &BTreeMap::new(), &nodes);
+        let script = render_launch_script("merceves", "/opt/cev", &BTreeMap::new(), &nodes, None);
         let launch = write_script(&bin.join("launch"), &script);
         let mut session = Session::spawn(&launch, &flock_stub(&tmp.path.join("stub")));
         let status = session.wait_timeout(Duration::from_secs(3));
@@ -1007,7 +1080,7 @@ optional = true
                 env: BTreeMap::new(),
             },
         ];
-        let script = render_launch_script("merceves", "/opt/cev", &BTreeMap::new(), &nodes);
+        let script = render_launch_script("merceves", "/opt/cev", &BTreeMap::new(), &nodes, None);
         let launch = write_script(&bin.join("launch"), &script);
         let mut session = Session::spawn(&launch, &flock_stub(&tmp.path.join("stub")));
         let status = session.wait_timeout(Duration::from_secs(3));
@@ -1167,6 +1240,7 @@ optional = true
                 &tmp.path.display().to_string(),
                 &BTreeMap::new(),
                 &nodes,
+                None,
             );
             let launch = write_script(&bin.join("launch"), &script);
             let session = Session::spawn(&launch, &flock_stub(&tmp.path.join("stub")));

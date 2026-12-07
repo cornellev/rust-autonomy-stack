@@ -8,3 +8,10 @@ x_m = 0.5461
 y_m = 0.0
 z_m = 0.9652
 pitch_deg = 3.0
+
+# Sensor from the rear axle. 64.5 in forward, 21 in up, level, facing vehicle +X.
+[fixposition]
+x_m = 1.6383
+y_m = 0.0
+z_m = 0.5334
+yaw_deg = 0.0
